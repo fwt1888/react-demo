@@ -90,3 +90,70 @@ You can find the latest (under construction) docs on [LangGraph](https://github.
 LangGraph Studio also integrates with [LangSmith](https://smith.langchain.com/) for more in-depth tracing and collaboration with teammates.
 
 [^1]: https://python.langchain.com/docs/concepts/#tools
+
+## Code Overview
+
+This repository is a LangGraph-based ReAct agent template. It defines a small agent graph, tools, and runtime context so a chat model can reason, call tools, and repeat until it can answer the user.
+
+### Key modules
+
+- `src/react_agent/context.py`
+  - Defines the `Context` dataclass for agent configuration.
+  - `system_prompt`, `model`, and `max_search_results` are configurable fields.
+  - `__post_init__` loads environment variables when the default value is still present, so config can come from `.env` or runtime env vars.
+
+- `src/react_agent/state.py`
+  - Defines `InputState` with a `messages` history used by the agent.
+  - Defines `State`, extending `InputState` with managed execution fields like `is_last_step`.
+  - `is_last_step` is controlled by the graph runtime and helps stop the model from calling tools when the step limit is reached.
+
+- `src/react_agent/prompts.py`
+  - Stores the default `SYSTEM_PROMPT` used to initialize the model.
+  - The prompt includes a `{system_time}` placeholder that is filled at runtime.
+
+- `src/react_agent/tools.py`
+  - Implements example tool functions.
+  - Provides a `search` tool using `TavilySearch` and `max_search_results` from `Context`.
+  - Exposes `TOOLS`, the list of callable tools bound to the model.
+
+- `src/react_agent/utils.py`
+  - Contains helpers such as `load_chat_model()`.
+  - `load_chat_model()` parses a `provider/model` string and initializes the chat model.
+  - Also includes `get_message_text()` to normalize message content.
+
+- `src/react_agent/graph.py`
+  - The main agent graph is built here.
+  - `call_model()` is the primary node that:
+    1. loads the chat model with tool bindings,
+    2. formats the system prompt,
+    3. invokes the model with the current message history,
+    4. returns the model output.
+  - A `ToolNode` is added for executing tool calls from the model.
+  - `route_model_output()` checks the model response and sends the flow to either `tools` or `__end__`.
+  - The graph loops from `tools` back to `call_model`, enabling an agent to alternate between reasoning and tool execution.
+
+### How it works
+
+1. The graph starts at `call_model`.
+2. The agent calls the chat model with the current `messages` and `system_prompt`.
+3. If the model returns a tool call, the graph runs `tools` and then returns to `call_model`.
+4. If the model returns a final answer without tool calls, the graph ends.
+
+### Entry point
+
+- `src/react_agent/__init__.py` exports the compiled `graph` object.
+- The package is configured in `pyproject.toml` so `from react_agent import graph` works after installation.
+
+### Run tests
+
+To make sure imports work, install the package in editable mode from the project root:
+
+```powershell
+python -m pip install -e .
+```
+
+Then run:
+
+```powershell
+python -m pytest tests/integration_tests/test_graph.py
+```

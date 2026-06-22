@@ -3,21 +3,34 @@
 Works with a chat model with tool calling support.
 """
 
-from datetime import UTC, datetime
+# from datetime import UTC, datetime
+from datetime import datetime
 from typing import Dict, List, Literal, cast
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.graph import StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
 
 from react_agent.context import Context
 from react_agent.state import InputState, State
-from react_agent.tools import TOOLS
+from react_agent.tools import TOOLS, search
 from react_agent.utils import load_chat_model
+from transformers import AutoModelForCausalLM, AutoTokenizer
+import os
+from langchain_openai import ChatOpenAI
+from langchain_core.tools import tool
+
+
+llm = ChatOpenAI(
+    model="modelscope.cn/unsloth/Qwen3-4B-GGUF:latest",
+    base_url="http://localhost:11434/v1",
+    api_key="EMPTY",
+)
+
+llm_with_tools = llm.bind_tools([search])
 
 # Define the function that calls the model
-
 
 async def call_model(
     state: State, runtime: Runtime[Context]
@@ -34,18 +47,19 @@ async def call_model(
         dict: A dictionary containing the model's response message.
     """
     # Initialize the model with tool binding. Change the model or add more tools here.
-    model = load_chat_model(runtime.context.model).bind_tools(TOOLS)
+    # model = load_chat_model(runtime.context.model).bind_tools(TOOLS)
+    model = llm_with_tools
 
     # Format the system prompt. Customize this to change the agent's behavior.
     system_message = runtime.context.system_prompt.format(
-        system_time=datetime.now(tz=UTC).isoformat()
+        system_time=datetime.now().isoformat()
     )
 
     # Get the model's response
     response = cast( # type: ignore[redundant-cast]
         AIMessage,
         await model.ainvoke(
-            [{"role": "system", "content": system_message}, *state.messages]
+            [SystemMessage(content=system_message), *state.messages]
         ),
     )
 
